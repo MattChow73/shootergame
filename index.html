@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Space Shooter</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #1a1a2e;
+            font-family: Arial, sans-serif;
+            color: white;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+        #game-canvas {
+            background-color: #000;
+            border: 2px solid #fff;
+            width: 100%;
+            max-width: 400px;
+            height: 600px;
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 16px;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 20px;
+        }
+        .control-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            font-size: 18px;
+            cursor: pointer;
+            touch-action: manipulation;
+            user-select: none;
+        }
+        .control-btn:active {
+            background-color: #218838;
+        }
+        #start-button {
+            padding: 10px 20px;
+            font-size: 18px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        #start-button:active {
+            background-color: #0056b3;
+        }
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui">
+            <span id="score">Score: 0</span>
+            <span id="lives">Lives: 3</span>
+            <span id="high-score">High Score: 0</span>
+        </div>
+        <canvas id="game-canvas" width="400" height="600"></canvas>
+        <div id="controls">
+            <button class="control-btn" id="left-btn">←</button>
+            <button class="control-btn" id="shoot-btn">🔫</button>
+            <button class="control-btn" id="right-btn">→</button>
+        </div>
+        <button id="start-button">Start Game</button>
+        <div id="game-over">
+            <h2>Game Over</h2>
+            <p id="final-score">Score: 0</p>
+            <button id="restart-button" class="control-btn">Restart</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score');
+        const livesDisplay = document.getElementById('lives');
+        const highScoreDisplay = document.getElementById('high-score');
+        const startButton = document.getElementById('start-button');
+        const gameOverScreen = document.getElementById('game-over');
+        const finalScoreDisplay = document.getElementById('final-score');
+        const restartButton = document.getElementById('restart-button');
+        const leftBtn = document.getElementById('left-btn');
+        const rightBtn = document.getElementById('right-btn');
+        const shootBtn = document.getElementById('shoot-btn');
+
+        let player = { x: 180, y: 550, width: 40, height: 40, speed: 5, lives: 3 };
+        let bullets = [];
+        let enemies = [];
+        let powerUps = [];
+        let score = 0;
+        let highScore = localStorage.getItem('spaceHighScore') ? parseInt(localStorage.getItem('spaceHighScore')) : 0;
+        let isGameRunning = false;
+        let gameLoop;
+        let leftPressed = false;
+        let rightPressed = false;
+        let shootPressed = false;
+        let lastShot = 0;
+        const shootCooldown = 300;
+
+        highScoreDisplay.textContent = `High Score: ${highScore}`;
+
+        function drawPlayer() {
+            ctx.fillStyle = '#00f';
+            ctx.beginPath();
+            ctx.moveTo(player.x + player.width / 2, player.y);
+            ctx.lineTo(player.x, player.y + player.height);
+            ctx.lineTo(player.x + player.width, player.y + player.height);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawBullets() {
+            ctx.fillStyle = '#ff0';
+            bullets.forEach(bullet => {
+                ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+            });
+        }
+
+        function drawEnemies() {
+            ctx.fillStyle = '#f00';
+            enemies.forEach(enemy => {
+                ctx.beginPath();
+                ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawPowerUps() {
+            ctx.fillStyle = '#0f0';
+            powerUps.forEach(powerUp => {
+                ctx.fillRect(powerUp.x, powerUp.y, powerUp.width, powerUp.height);
+            });
+        }
+
+        function updateGame() {
+            if (!isGameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Player movement
+            if (leftPressed && player.x > 0) player.x -= player.speed;
+            if (rightPressed && player.x < canvas.width - player.width) player.x += player.speed;
+
+            // Shooting
+            if (shootPressed && Date.now() - lastShot > shootCooldown) {
+                bullets.push({ x: player.x + player.width / 2 - 2, y: player.y, width: 4, height: 10, speed: 7 });
+                lastShot = Date.now();
+            }
+
+            // Update bullets
+            bullets = bullets.filter(bullet => bullet.y > 0);
+            bullets.forEach(bullet => bullet.y -= bullet.speed);
+
+            // Spawn enemies
+            if (Math.random() < 0.02) {
+                enemies.push({ x: Math.random() * (canvas.width - 20), y: 0, radius: 15, speed: 2 });
+            }
+
+            // Spawn power-ups
+            if (Math.random() < 0.005) {
+                powerUps.push({ x: Math.random() * (canvas.width - 20), y: 0, width: 20, height: 20, speed: 3 });
+            }
+
+            // Update enemies
+            enemies = enemies.filter(enemy => enemy.y < canvas.height);
+            enemies.forEach(enemy => enemy.y += enemy.speed);
+
+            // Update power-ups
+            powerUps = powerUps.filter(powerUp => powerUp.y < canvas.height);
+            powerUps.forEach(powerUp => powerUp.y += powerUp.speed);
+
+            // Collision detection
+            bullets.forEach((bullet, bIndex) => {
+                enemies.forEach((enemy, eIndex) => {
+                    if (bullet.x < enemy.x + enemy.radius &&
+                        bullet.x + bullet.width > enemy.x - enemy.radius &&
+                        bullet.y < enemy.y + enemy.radius &&
+                        bullet.y + bullet.height > enemy.y - enemy.radius) {
+                        enemies.splice(eIndex, 1);
+                        bullets.splice(bIndex, 1);
+                        score += 10;
+                        scoreDisplay.textContent = `Score: ${score}`;
+                    }
+                });
+            });
+
+            enemies.forEach((enemy, eIndex) => {
+                if (player.x < enemy.x + enemy.radius &&
+                    player.x + player.width > enemy.x - enemy.radius &&
+                    player.y < enemy.y + enemy.radius &&
+                    player.y + player.height > enemy.y - enemy.radius) {
+                    enemies.splice(eIndex, 1);
+                    player.lives--;
+                    livesDisplay.textContent = `Lives: ${player.lives}`;
+                    if (player.lives <= 0) endGame();
+                }
+            });
+
+            powerUps.forEach((powerUp, pIndex) => {
+                if (player.x < powerUp.x + powerUp.width &&
+                    player.x + player.width > powerUp.x &&
+                    player.y < powerUp.y + powerUp.height &&
+                    player.y + player.height > powerUp.y) {
+                    powerUps.splice(pIndex, 1);
+                    score += 50;
+                    scoreDisplay.textContent = `Score: ${score}`;
+                    player.lives = Math.min(player.lives + 1, 5);
+                    livesDisplay.textContent = `Lives: ${player.lives}`;
+                }
+            });
+
+            // Draw everything
+            drawPlayer();
+            drawBullets();
+            drawEnemies();
+            drawPowerUps();
+        }
+
+        function startGame() {
+            if (!isGameRunning) {
+                isGameRunning = true;
+                score = 0;
+                player.lives = 3;
+                bullets = [];
+                enemies = [];
+                powerUps = [];
+                scoreDisplay.textContent = `Score: ${score}`;
+                livesDisplay.textContent = `Lives: ${player.lives}`;
+                startButton.style.display = 'none';
+                gameOverScreen.style.display = 'none';
+                gameLoop = setInterval(updateGame, 1000 / 60);
+            }
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            clearInterval(gameLoop);
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('spaceHighScore', highScore);
+                highScoreDisplay.textContent = `High Score: ${highScore}`;
+            }
+            finalScoreDisplay.textContent = `Score: ${score}`;
+            gameOverScreen.style.display = 'block';
+        }
+
+        // Touch controls
+        leftBtn.addEventListener('touchstart', () => leftPressed = true);
+        leftBtn.addEventListener('touchend', () => leftPressed = false);
+        rightBtn.addEventListener('touchstart', () => rightPressed = true);
+        rightBtn.addEventListener('touchend', () => rightPressed = false);
+        shootBtn.addEventListener('touchstart', () => shootPressed = true);
+        shootBtn.addEventListener('touchend', () => shootPressed = false);
+
+        // Keyboard controls for testing
+        document.addEventListener('keydown', e => {
+            if (e.key === 'ArrowLeft') leftPressed = true;
+            if (e.key === 'ArrowRight') rightPressed = true;
+            if (e.key === ' ') shootPressed = true;
+        });
+        document.addEventListener('keyup', e => {
+            if (e.key === 'ArrowLeft') leftPressed = false;
+            if (e.key === 'ArrowRight') rightPressed = false;
+            if (e.key === ' ') shootPressed = false;
+        });
+
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+    </script>
+</body>
+</html>
